@@ -26,7 +26,7 @@ const DRIVE_LINKS = {
   'r-1': '',  'r-2': '',  'r-3': '',  'r-4': '',  'r-5': '',
   'r-6': '',  'r-7': '',  'r-8': '',  'r-9': '',  'r-10': '',
   's-1': '',  's-2': '',  's-3': '',  's-4': '',  's-5': '',
-  's-6': '',  's-7': '',  's-8': '',  's-9': '',  's-10': ''
+  's-6': '',  's-7': '',  's-8': '',  's-9': '',  's-10': '',  's-11': ''
 };
 
 /* ===================== أدوات مساعدة ===================== */
@@ -55,10 +55,11 @@ const READING = [
 ];
 const SPEAKING = [
   'A place I visited and liked so much','My Daily Routine','Festivals','Bahrain National Day','Describe Your house',
-  'My favourite sport','My favourite hobby','A Trip to the Zoo or Park','A Family Day at the Beach','Four seasons of the year'
+  'My favourite sport','My favourite hobby','A Trip to the Zoo or Park','A Family Day at the Beach','Four seasons of the year',
+  'Speak about your Mobile Phone'
 ];
 const makeActs = (key, prefix, titles) => titles.map((t, i) => ({
-  id: `${key}-${i + 1}`, title: `${prefix} ${i + 1}: ${t}`, date: '', notes: '', link: '', done: false, attachments: []
+  id: `${key}-${i + 1}`, title: `${prefix} ${i + 1}: ${t}`, date: '', notes: '', link: '', done: false, attachments: [], students: []
 }));
 function defaultState(){
   return {files:[
@@ -263,6 +264,7 @@ function renderFile(fid){
         </label>
         <div class="row" style="margin:0">
           <a class="btn" href="#/file/${f.id}/act/${a.id}">فتح</a>
+          ${isAdmin ? `<button class="btn ghost" data-edit-act="${a.id}">تعديل</button>` : ''}
           ${isAdmin ? `<button class="btn danger" data-del-act="${a.id}">حذف</button>` : ''}
         </div>
       </div>`).join('') ||
@@ -273,6 +275,8 @@ function renderFile(fid){
   $('#search').oninput = draw;
   if (isAdmin) $('#addAct').onclick = () => openActivityForm(fid);
   $('#list').onclick = e => {
+    const ed = e.target.closest('[data-edit-act]');
+    if (ed) return openActivityForm(fid, f.activities.find(x => x.id === ed.dataset.editAct));
     const del = e.target.closest('[data-del-act]');
     if (del) deleteActivity(fid, del.dataset.delAct);
   };
@@ -290,6 +294,7 @@ function renderActivity(fid, aid){
   if (!a) return renderFile(fid);
   const color = ACT_COLORS[idx % ACT_COLORS.length];
   const drive = DRIVE_LINKS[a.id] || '';
+  a.students = a.students || [];
   app.innerHTML = `
     <div class="crumbs"><a href="#/">الرئيسية</a> / <a href="#/file/${f.id}">${esc(f.name)}</a> / ${esc(a.title)}</div>
     <h1 style="color:${color}">${esc(a.title)}</h1>
@@ -298,7 +303,7 @@ function renderActivity(fid, aid){
       <h2>الوصف والملاحظات</h2>
       <div class="notes">${esc(a.notes) || '<span class="meta">لا توجد ملاحظات.</span>'}</div>
       ${drive ? `<p><a class="btn" href="${esc(drive)}" target="_blank" rel="noopener" style="background:${color};border-color:${color}">فتح مجلد النشاط في جوجل درايف</a></p>` : ''}
-      ${a.link ? `<p><a href="${esc(a.link)}" target="_blank" rel="noopener">فتح رابط النشاط</a></p>` : ''}
+      ${a.link ? `<p><a href="${esc(a.link)}" target="_blank" rel="noopener">فتح النشاط في Teams</a></p>` : ''}
       ${isAdmin ? '<button class="btn ghost" id="editAct">تعديل</button>' : ''}
     </div>
     <div class="card" style="--c:${color}">
@@ -308,8 +313,49 @@ function renderActivity(fid, aid){
         <input type="file" id="upl" accept="image/*,application/pdf" multiple hidden>
       </div>` : ''}
       <div class="thumbs" id="thumbs"></div>
+    </div>
+    <div class="card" style="--c:${color}">
+      <h2>أعمال الطلاب (روابط Teams)</h2>
+      ${isAdmin ? `<div class="row"><button class="btn" id="addStu" style="background:${color};border-color:${color}">إضافة عمل طالب</button></div>` : ''}
+      <div class="list" id="stuList"></div>
     </div>`;
 
+  /* أعمال الطلاب */
+  const drawStudents = () => {
+    $('#stuList').innerHTML = a.students.map((s, i) => `
+      <div class="act" style="--c:${color}">
+        <div style="display:flex;gap:12px;align-items:center;flex:1;min-width:200px">
+          <span class="num">${i + 1}</span>
+          <span><strong>${esc(s.name)}</strong>
+            <span class="meta" style="display:block">${esc(s.note || '')}</span></span>
+        </div>
+        <div class="row" style="margin:0">
+          ${s.url ? `<a class="btn" href="${esc(s.url)}" target="_blank" rel="noopener">فتح العمل</a>` : ''}
+          ${isAdmin ? `<button class="btn danger" data-del-stu="${s.id}">حذف</button>` : ''}
+        </div>
+      </div>`).join('') || '<div class="empty">لا توجد أعمال مضافة بعد.</div>';
+  };
+  drawStudents();
+  $('#stuList').onclick = async e => {
+    const b = e.target.closest('[data-del-stu]');
+    if (!b || !confirm('حذف هذا العمل؟')) return;
+    a.students = a.students.filter(x => x.id !== b.dataset.delStu);
+    drawStudents(); await save();
+  };
+  if (isAdmin) $('#addStu').onclick = () => {
+    showDialog(`<form method="dialog" id="sf"><h2>إضافة عمل طالب</h2>
+      <label class="f">اسم الطالب<input type="text" name="name" required></label>
+      <label class="f">رابط العمل في Teams أو OneDrive<input type="url" name="url"></label>
+      <label class="f">ملاحظة أو تقدير (اختياري)<input type="text" name="note"></label>
+      <div class="dlgbtns"><button class="btn" value="ok">حفظ</button><button class="btn ghost" type="button" data-close>إلغاء</button></div></form>`);
+    $('#sf').onsubmit = async e => {
+      const d = new FormData(e.target);
+      a.students.push({id:uid(), name:d.get('name').trim(), url:d.get('url'), note:d.get('note')});
+      drawStudents(); await save(); toast('تمت الإضافة');
+    };
+  };
+
+  /* المرفقات */
   if (isAdmin){
     $('#editAct').onclick = () => openActivityForm(fid, a);
     $('#upl').onchange = async e => {
@@ -406,14 +452,14 @@ function openActivityForm(fid, existing){
   showDialog(`<form method="dialog" id="af"><h2>${existing ? 'تعديل النشاط' : 'نشاط جديد'}</h2>
     <label class="f">عنوان النشاط<input type="text" name="title" required value="${esc(a.title)}"></label>
     <label class="f">التاريخ<input type="date" name="date" value="${esc(a.date)}"></label>
-    <label class="f">رابط (Teams أو غيره) اختياري<input type="url" name="link" value="${esc(a.link)}"></label>
+    <label class="f">رابط النشاط في Teams (اختياري)<input type="url" name="link" value="${esc(a.link)}"></label>
     <label class="f">ملاحظات<textarea name="notes">${esc(a.notes)}</textarea></label>
     <div class="dlgbtns"><button class="btn" value="ok">حفظ</button><button class="btn ghost" type="button" data-close>إلغاء</button></div></form>`);
   $('#af').onsubmit = async e => {
     const d = new FormData(e.target), f = findFile(fid);
     const data = {title:d.get('title').trim(), date:d.get('date'), link:d.get('link'), notes:d.get('notes')};
     if (existing) Object.assign(existing, data);
-    else f.activities.push({id:uid(), done:false, attachments:[], ...data});
+    else f.activities.push({id:uid(), done:false, attachments:[], students:[], ...data});
     await save(); route(); toast('تم الحفظ');
   };
 }
